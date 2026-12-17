@@ -48,6 +48,7 @@ class BarcodeLookupService
                 'matched_code' => null,
                 'message' => null,
                 'error_type' => null,
+                'retry_after' => null,
             ];
 
             try {
@@ -167,6 +168,7 @@ class BarcodeLookupService
                 $attempt['message'] = $e->getMessage();
                 $attempt['error_type'] = $e->type;
                 $attempt['attempts'] = $e->attempts;
+                $attempt['retry_after'] = $e->retryAfter;
                 $attempts[] = $attempt;
             }
         }

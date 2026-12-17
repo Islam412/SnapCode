@@ -125,6 +125,17 @@ return [
         'script' => base_path('scripts/rembg_remove.py'),
     ],
 
+    'imports' => [
+        // Rows shown on the upload preview screen.
+        'preview_rows' => (int) env('IMPORT_PREVIEW_ROWS', 20),
+        // Max uploaded workbook size (KB). 50 MB default.
+        'max_file_kb' => (int) env('IMPORT_MAX_FILE_KB', 51200),
+        // Local queue backoff when a provider rate limit is hit while processing.
+        'rate_limit_delay' => (int) env('IMPORT_RATE_LIMIT_DELAY', 15),
+        // Stop releasing a job and mark the product failed after this many tries.
+        'max_rate_limit_releases' => (int) env('IMPORT_MAX_RATE_LIMIT_RELEASES', 11),
+    ],
+
     'api' => [
         'daily_limit' => (int) env('API_DAILY_LIMIT', 0),
     ],

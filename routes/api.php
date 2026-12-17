@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\ProductAiController;
 use App\Http\Controllers\Api\ProductImageController;
 use App\Http\Controllers\Api\ProductReviewController;
@@ -11,6 +12,14 @@ Route::get('/settings', [SettingsController::class, 'show']);
 Route::put('/settings', [SettingsController::class, 'update']);
 
 Route::post('/search', [SearchController::class, 'search'])->middleware('throttle:30,1');
+
+Route::get('/imports', [ImportController::class, 'index']);
+Route::post('/imports', [ImportController::class, 'store'])->middleware('throttle:20,1');
+Route::get('/imports/{batch}', [ImportController::class, 'show']);
+Route::put('/imports/{batch}', [ImportController::class, 'update']);
+Route::post('/imports/{batch}/start', [ImportController::class, 'start'])->middleware('throttle:10,1');
+Route::post('/imports/{batch}/pause', [ImportController::class, 'pause']);
+Route::post('/imports/{batch}/resume', [ImportController::class, 'resume'])->middleware('throttle:10,1');
 
 Route::get('/products', [ProductReviewController::class, 'index']);
 Route::get('/products/{product}', [ProductReviewController::class, 'show']);

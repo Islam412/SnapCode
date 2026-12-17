@@ -27,10 +27,8 @@ class ProductSearchService
      */
     public function search(array $input): array
     {
-        $barcode = $this->cleanString($input['barcode'] ?? null);
-
         $product = Product::create([
-            'barcode' => $barcode,
+            'barcode' => $this->cleanString($input['barcode'] ?? null),
             'name_en' => $this->cleanString($input['name_en'] ?? null),
             'name_ar' => $this->cleanString($input['name_ar'] ?? null),
             'brand' => $this->cleanString($input['brand'] ?? null),
@@ -38,6 +36,24 @@ class ProductSearchService
             'variant' => $this->cleanString($input['shade'] ?? null),
             'status' => Product::STATUS_PROCESSING,
         ]);
+
+        return $this->searchExisting($product, $input);
+    }
+
+    /**
+     * Same search pipeline as search(), but for an already existing product
+     * (used by the bulk import job). Persisted sources/candidates are upserted
+     * by URL so rerunning an interrupted job does not duplicate rows.
+     *
+     * @param  array{barcode?: string|null, name_en?: string|null, name_ar?: string|null, brand?: string|null, size?: string|null, shade?: string|null}  $input
+     * @param  bool  $propagateRateLimit  Rethrow provider/local rate-limit errors
+     *                                    so a bulk job can release and back off
+     *                                    instead of failing the product.
+     * @return array<string, mixed>
+     */
+    public function searchExisting(Product $product, array $input, bool $propagateRateLimit = false): array
+    {
+        $barcode = $this->cleanString($input['barcode'] ?? null);
 
         $apiCalls = 0;
         $cacheHits = 0;
@@ -73,6 +89,29 @@ class ProductSearchService
                     $cacheHits,
                     $estimatedCost
                 );
+            }
+
+            if ($propagateRateLimit) {
+                foreach ($barcodeAttempts as $attempt) {
+                    if (($attempt['status'] ?? null) !== 'error') {
+                        continue;
+                    }
+
+                    $type = (string) ($attempt['error_type'] ?? '');
+                    if (in_array($type, [
+                        ExternalApiException::TYPE_LOCAL_RATE_LIMIT,
+                        ExternalApiException::TYPE_RATE_LIMITED,
+                    ], true)) {
+                        throw new ExternalApiException(
+                            (string) ($attempt['message'] ?? 'Provider rate limit reached.'),
+                            (string) ($attempt['provider'] ?? 'openfacts'),
+                            $type,
+                            isset($attempt['http_status']) ? (int) $attempt['http_status'] : null,
+                            isset($attempt['retry_after']) ? (int) $attempt['retry_after'] : null,
+                            max(1, (int) ($attempt['attempts'] ?? 1))
+                        );
+                    }
+                }
             }
         }
 
@@ -115,6 +154,10 @@ class ProductSearchService
                     $knowledgeGraph['query'] = $query['query'];
                 }
             } catch (ExternalApiException $e) {
+                if ($propagateRateLimit && $this->isRateLimitError($e)) {
+                    throw $e;
+                }
+
                 $apiCalls += $this->accountError($e);
                 $error = $e->toArray();
                 $error['operation'] = 'web_search';
@@ -147,6 +190,10 @@ class ProductSearchService
                     $imageList[] = $image;
                 }
             } catch (ExternalApiException $e) {
+                if ($propagateRateLimit && $this->isRateLimitError($e)) {
+                    throw $e;
+                }
+
                 $apiCalls += $this->accountError($e);
                 $error = $e->toArray();
                 $error['operation'] = 'image_search';
@@ -165,47 +212,59 @@ class ProductSearchService
             }
             $savedSourceUrls[$result['link']] = true;
 
-            ProductSource::create([
-                'product_id' => $product->id,
-                'url' => $result['link'],
-                'title' => $this->truncate($result['title'], 255),
-                'provider' => $this->web->providerName(),
-                'source_type' => 'web',
-                'snippet' => $result['snippet'] !== '' ? $result['snippet'] : null,
-                'fetched_at' => now(),
-            ]);
+            ProductSource::updateOrCreate(
+                [
+                    'product_id' => $product->id,
+                    'url' => $result['link'],
+                ],
+                [
+                    'title' => $this->truncate($result['title'], 255),
+                    'provider' => $this->web->providerName(),
+                    'source_type' => 'web',
+                    'snippet' => $result['snippet'] !== '' ? $result['snippet'] : null,
+                    'fetched_at' => now(),
+                ]
+            );
         }
 
         if (is_array($knowledgeGraph)) {
             $kgUrl = $knowledgeGraph['description_link'] ?? $knowledgeGraph['website'] ?? null;
             if (is_string($kgUrl) && $kgUrl !== '' && ! isset($savedSourceUrls[$kgUrl])) {
-                ProductSource::create([
-                    'product_id' => $product->id,
-                    'url' => $kgUrl,
-                    'title' => $this->truncate((string) ($knowledgeGraph['title'] ?? ''), 255),
-                    'provider' => $this->web->providerName(),
-                    'source_type' => 'knowledge_graph',
-                    'snippet' => isset($knowledgeGraph['description']) ? (string) $knowledgeGraph['description'] : null,
-                    'fetched_at' => now(),
-                ]);
+                ProductSource::updateOrCreate(
+                    [
+                        'product_id' => $product->id,
+                        'url' => $kgUrl,
+                    ],
+                    [
+                        'title' => $this->truncate((string) ($knowledgeGraph['title'] ?? ''), 255),
+                        'provider' => $this->web->providerName(),
+                        'source_type' => 'knowledge_graph',
+                        'snippet' => isset($knowledgeGraph['description']) ? (string) $knowledgeGraph['description'] : null,
+                        'fetched_at' => now(),
+                    ]
+                );
             }
         }
 
         // Persist candidate images (download/filtering happens in the image phase).
         $maxCandidates = max(1, (int) $this->settings->get('image_max_candidates', 10));
         foreach (array_slice($imageList, 0, $maxCandidates) as $index => $image) {
-            $row = ProductImage::create([
-                'product_id' => $product->id,
-                'provider' => $this->web->providerName(),
-                'source_url' => $image['image_url'],
-                'source_page_url' => $image['page_url'] ?? null,
-                'title' => $this->truncate((string) ($image['title'] ?? ''), 255),
-                'width' => $image['image_width'] ?? null,
-                'height' => $image['image_height'] ?? null,
-                'position' => $index,
-                'is_main' => false,
-                'status' => ProductImage::STATUS_CANDIDATE,
-            ]);
+            $row = ProductImage::firstOrCreate(
+                [
+                    'product_id' => $product->id,
+                    'source_url' => $image['image_url'],
+                ],
+                [
+                    'provider' => $this->web->providerName(),
+                    'source_page_url' => $image['page_url'] ?? null,
+                    'title' => $this->truncate((string) ($image['title'] ?? ''), 255),
+                    'width' => $image['image_width'] ?? null,
+                    'height' => $image['image_height'] ?? null,
+                    'position' => $index,
+                    'is_main' => false,
+                    'status' => ProductImage::STATUS_CANDIDATE,
+                ]
+            );
 
             $imageCandidates[] = $this->formatImageCandidate($row) + [
                 'domain' => (string) ($image['domain'] ?? ''),
@@ -318,15 +377,19 @@ class ProductSearchService
             }
         }
 
-        ProductSource::create([
-            'product_id' => $product->id,
-            'url' => $match['source_url'],
-            'title' => $this->truncate((string) ($title ?? ''), 255),
-            'provider' => $match['provider'],
-            'source_type' => 'barcode_db',
-            'snippet' => $snippetParts !== [] ? implode(' | ', $snippetParts) : null,
-            'fetched_at' => now(),
-        ]);
+        ProductSource::updateOrCreate(
+            [
+                'product_id' => $product->id,
+                'url' => $match['source_url'],
+            ],
+            [
+                'title' => $this->truncate((string) ($title ?? ''), 255),
+                'provider' => $match['provider'],
+                'source_type' => 'barcode_db',
+                'snippet' => $snippetParts !== [] ? implode(' | ', $snippetParts) : null,
+                'fetched_at' => now(),
+            ]
+        );
 
         $candidateUrls = [];
         foreach (['image_front_url', 'image_url'] as $imageField) {
@@ -345,16 +408,21 @@ class ProductSearchService
         $position = 0;
         foreach (array_keys($candidateUrls) as $url) {
             $isMain = $position === 0;
-            $row = ProductImage::create([
-                'product_id' => $product->id,
-                'provider' => $match['provider'],
-                'source_url' => $url,
-                'source_page_url' => $match['source_url'],
-                'title' => $this->truncate((string) ($title ?? ''), 255),
-                'position' => $position++,
-                'is_main' => $isMain,
-                'status' => ProductImage::STATUS_CANDIDATE,
-            ]);
+            $row = ProductImage::firstOrCreate(
+                [
+                    'product_id' => $product->id,
+                    'source_url' => $url,
+                ],
+                [
+                    'provider' => $match['provider'],
+                    'source_page_url' => $match['source_url'],
+                    'title' => $this->truncate((string) ($title ?? ''), 255),
+                    'position' => $position,
+                    'is_main' => $isMain,
+                    'status' => ProductImage::STATUS_CANDIDATE,
+                ]
+            );
+            $position++;
 
             $imageCandidates[] = $this->formatImageCandidate($row) + [
                 'domain' => $this->domain($url),
@@ -411,6 +479,14 @@ class ProductSearchService
         }
 
         return max(1, $e->attempts);
+    }
+
+    private function isRateLimitError(ExternalApiException $e): bool
+    {
+        return in_array($e->type, [
+            ExternalApiException::TYPE_LOCAL_RATE_LIMIT,
+            ExternalApiException::TYPE_RATE_LIMITED,
+        ], true);
     }
 
     private function shouldStopWebQueries(ExternalApiException $e): bool
