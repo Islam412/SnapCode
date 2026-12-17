@@ -1,14 +1,15 @@
 export async function api(url, options = {}) {
     const { body, headers, ...rest } = options;
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
     const response = await fetch(url, {
         headers: {
             Accept: 'application/json',
-            'Content-Type': 'application/json',
+            ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
             ...(headers || {}),
         },
         ...rest,
-        body: body !== undefined && typeof body !== 'string' ? JSON.stringify(body) : body,
+        body: isFormData || typeof body === 'string' || body === undefined ? body : JSON.stringify(body),
     });
 
     const data = await response.json().catch(() => null);

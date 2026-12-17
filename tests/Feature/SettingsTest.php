@@ -11,6 +11,17 @@ class SettingsTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Tests must not depend on keys present in the local .env file.
+        config([
+            'snapcode.serper.api_key' => '',
+            'snapcode.gemini.api_key' => '',
+        ]);
+    }
+
     public function test_it_returns_default_settings_and_key_statuses(): void
     {
         $response = $this->getJson('/api/settings');

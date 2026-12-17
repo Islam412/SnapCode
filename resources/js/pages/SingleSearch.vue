@@ -380,9 +380,18 @@ function clearForm() {
                         <h2 class="font-semibold text-slate-900">نتيجة البحث</h2>
                         <p class="mt-1 text-sm text-slate-500">{{ result.product.match_reason || '—' }}</p>
                     </div>
-                    <span :class="['rounded-full px-3 py-1 text-xs font-semibold', statusClass(result.product.status)]">
-                        {{ statusLabel(result.product.status) }}
-                    </span>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span :class="['rounded-full px-3 py-1 text-xs font-semibold', statusClass(result.product.status)]">
+                            {{ statusLabel(result.product.status) }}
+                        </span>
+                        <router-link
+                            v-if="result.product.id"
+                            :to="{ path: '/review', query: { product: result.product.id } }"
+                            class="rounded-lg border border-teal-300 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 transition hover:bg-teal-100"
+                        >
+                            فتح في شاشة المراجعة
+                        </router-link>
+                    </div>
                 </div>
 
                 <div class="mt-5 grid gap-3 sm:grid-cols-3">
