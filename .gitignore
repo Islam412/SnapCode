@@ -1,0 +1,45 @@
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment / secrets (only .env.example is tracked)
+.env
+.env.*
+!.env.example
+.env.backup
+.env.production
+
+# Local archives and accidental home-dir files
+/project-files.zip
+/~
+/.rembg
+
+# Composer / Node dependencies and build output
+/vendor
+/node_modules
+/public/build
+/public/hot
+/public/storage
+/public/fonts-manifest.dev.json
+
+# IDE / editor / tooling
+/.codex
+/.cursor/
+/.idea
+/.nova
+/.phpactor.json
+/.phpunit.cache
+/.vscode
+/.zed
+/auth.json
+.phpunit.result.cache
+_ide_helper.php
+Homestead.json
+Homestead.yaml
+
+# Laravel runtime data
+/storage/*.key
+/storage/pail
+/storage/rembg-venv
+/storage/app/public/products

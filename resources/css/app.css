@@ -1,0 +1,19 @@
+@import 'tailwindcss';
+
+@source '../views/**/*.blade.php';
+@source '../js/**/*.{js,vue}';
+
+@theme {
+    --font-sans: 'Segoe UI', Tahoma, 'Noto Sans Arabic', ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+    direction: rtl;
+}
+
+body {
+    margin: 0;
+    background-color: #f8fafc;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+}
